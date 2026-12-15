@@ -39,6 +39,7 @@ EXPECTED_ENTITY_IDS = {
     "sensor.dmarc_report_age_hours",
     "binary_sensor.dmarc_problem",
     "binary_sensor.dmarc_data_stale",
+    "binary_sensor.dmarc_technical_problem",
 }
 
 
@@ -99,9 +100,9 @@ def test_discovery_contains_one_device_and_all_stable_entity_ids() -> None:
     assert payload["state_topic"] == STATE_TOPIC
     assert payload["availability_topic"] == STATUS_TOPIC
     components = payload["cmps"]
-    assert len(components) == 16
+    assert len(components) == len(EXPECTED_ENTITY_IDS)
     assert {component["default_entity_id"] for component in components.values()} == EXPECTED_ENTITY_IDS
-    assert len({component["unique_id"] for component in components.values()}) == 16
+    assert len({component["unique_id"] for component in components.values()}) == len(EXPECTED_ENTITY_IDS)
     assert all(component["p"] in {"sensor", "binary_sensor"} for component in components.values())
     assert components["pass_rate_latest_period"]["unit_of_measurement"] == "%"
     assert "unknown" in components["pass_rate_latest_period"]["value_template"]
@@ -121,6 +122,11 @@ def test_discovery_contains_one_device_and_all_stable_entity_ids() -> None:
     assert components["data_stale"]["unique_id"] == "ha_dmarc_monitor_data_stale"
     assert components["data_stale"]["value_template"] == "{{ 'ON' if value_json.data_stale else 'OFF' }}"
     assert components["problem"]["json_attributes_topic"] == DIAGNOSTICS_TOPIC
+    technical = components["technical_problem"]
+    assert technical["unique_id"] == "ha_dmarc_monitor_technical_problem"
+    assert technical["device_class"] == "problem"
+    assert technical["state_topic"] == DIAGNOSTICS_TOPIC
+    assert "value_json.technical_problem" in technical["value_template"]
 
 
 class FakeClient:
@@ -501,6 +507,27 @@ def test_ensure_started_cleans_up_partial_client_and_retries(
     assert ("disconnect",) in failed.calls
     assert ("connect_async", "core-mosquitto", 1883, 60) in recovered.calls
     assert ("loop_start",) in recovered.calls
+
+
+def test_technical_problem_tracks_each_failure_and_recovery_without_new_reports() -> None:
+    fake = DelayedRetainedClient()
+    publisher = make_publisher(fake, replace(snapshot(problem=True), data_stale=True))
+    publisher.start()
+    fake.on_connect(fake, None, None, 0, None)
+
+    def has_error() -> bool:
+        return json.loads(fake.retained[DIAGNOSTICS_TOPIC])["technical_problem"]
+
+    assert has_error() is False
+    publisher.set_imap_ok(False)
+    assert has_error() is True
+    publisher.set_storage_health(False, "disk full")
+    publisher.set_imap_ok(True)
+    assert has_error() is True
+    publisher.set_storage_health(True)
+    assert has_error() is False
+    assert json.loads(fake.retained[STATE_TOPIC])["problem"] is True
+    assert json.loads(fake.retained[STATE_TOPIC])["data_stale"] is True
 
 
 def test_health_updates_and_stop_are_non_throwing() -> None:

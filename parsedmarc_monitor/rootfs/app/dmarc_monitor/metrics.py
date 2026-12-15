@@ -19,7 +19,9 @@ def _pass_rate(counts: CountSummary) -> float | None:
     return round(counts.passed / counts.messages * 100, 2)
 
 
-def build_metrics(database: Database, now: datetime | None = None) -> MetricsSnapshot:
+def build_metrics(
+    database: Database, now: datetime | None = None, *, stale_after_hours: int = 0
+) -> MetricsSnapshot:
     current = _utc_now(now)
     latest_date = database.latest_report_date()
     latest = database.counts_for_report_date(latest_date) if latest_date else CountSummary(0, 0, 0, 0, 0, 0)
@@ -30,8 +32,8 @@ def build_metrics(database: Database, now: datetime | None = None) -> MetricsSna
     last_successful_ingestion = database.last_successful_ingestion()
     report_age_seconds = current.timestamp() - latest_report_end_ts if latest_report_end_ts is not None else None
     report_age_hours = round(report_age_seconds / 3600, 2) if report_age_seconds is not None else None
-    data_stale = (
-        last_successful_ingestion is None or report_age_seconds is None or report_age_seconds > 48 * 3600
+    data_stale = stale_after_hours > 0 and (
+        report_age_seconds is None or report_age_seconds > stale_after_hours * 3600
     )
     problem = latest.known_fail > 0 or latest.unknown_pass > 0
     problem_sources = database.top_problem_sources(latest_date) if latest_date and problem else ()

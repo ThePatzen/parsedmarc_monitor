@@ -50,6 +50,7 @@ def build_diagnostics_payload(snapshot: MetricsSnapshot, health: RuntimeHealth) 
     error = health.last_storage_error
     return {
         "problem_sources": [asdict(source) for source in snapshot.problem_sources[:5]],
+        "technical_problem": health.imap_ok is False or not health.storage_ok,
         "imap_ok": health.imap_ok,
         "storage_ok": health.storage_ok,
         "last_storage_error": error[:300] if error else None,
@@ -143,6 +144,18 @@ def build_discovery_payload(app_version: str) -> dict[str, object]:
             "unique_id": "ha_dmarc_monitor_problem",
             "default_entity_id": "binary_sensor.dmarc_problem",
             "value_template": "{{ 'ON' if value_json.problem else 'OFF' }}",
+            "payload_on": "ON",
+            "payload_off": "OFF",
+            "json_attributes_topic": DIAGNOSTICS_TOPIC,
+        },
+        "technical_problem": {
+            "p": "binary_sensor",
+            "name": "Technical problem",
+            "unique_id": "ha_dmarc_monitor_technical_problem",
+            "default_entity_id": "binary_sensor.dmarc_technical_problem",
+            "device_class": "problem",
+            "state_topic": DIAGNOSTICS_TOPIC,
+            "value_template": "{{ 'ON' if value_json.technical_problem else 'OFF' }}",
             "payload_on": "ON",
             "payload_off": "OFF",
             "json_attributes_topic": DIAGNOSTICS_TOPIC,

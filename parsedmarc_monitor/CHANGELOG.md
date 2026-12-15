@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Report age warnings are now optional and **off by default**, including after an upgrade.
+  Set `stale_after_hours` to `48` for the previous two-day threshold or `168` for a week.
+  Existing entity IDs and the report age measurement are preserved.
+- Added `binary_sensor.dmarc_technical_problem` for IMAP and storage errors.
+  IMAP recovery now requires a successful mailbox read.
+
 ## 0.4.0
 
 - Added extended aggregate-report details for published policy settings,

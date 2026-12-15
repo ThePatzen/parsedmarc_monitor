@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import replace
+from datetime import UTC, datetime
 from ipaddress import ip_network
 from pathlib import Path
 
@@ -42,12 +44,13 @@ def test_metrics_rebuild_identically_after_database_reopen(tmp_path: Path) -> No
     database = Database(path)
     database.initialize()
     database.persist_batch(_batch(), _settings().known_sources)
-    before = build_metrics(database)
+    now = datetime(2026, 8, 31, tzinfo=UTC)
+    before = build_metrics(database, now)
     del database
 
     reopened = Database(path)
     reopened.initialize()
-    after = build_metrics(reopened)
+    after = build_metrics(reopened, now)
 
     assert after == before
     assert after.messages_latest_period == 13
@@ -183,7 +186,7 @@ def test_main_constructs_lifecycle_in_order_and_stops_publisher(monkeypatch) -> 
     FakeWebServer.instances.clear()
     FakeWebServer.calls = calls
     FakeWebServer.raise_on_start = False
-    settings = _settings()
+    settings = replace(_settings(), stale_after_hours=168)
     mqtt = MqttSettings("mqtt", 1883, "user", "password")
     rebuilt_snapshot = object()
 
@@ -201,7 +204,7 @@ def test_main_constructs_lifecycle_in_order_and_stops_publisher(monkeypatch) -> 
         "run_daily_maintenance",
         lambda db, retention_days: calls.append("maintenance") or True,
     )
-    monkeypatch.setattr(module, "build_metrics", lambda db: calls.append("metrics") or rebuilt_snapshot)
+    monkeypatch.setattr(module, "build_metrics", lambda db, *, stale_after_hours: calls.append(f"metrics {stale_after_hours}") or rebuilt_snapshot)
     monkeypatch.setattr(module, "MqttPublisher", FakePublisher)
     monkeypatch.setattr(module, "WebServer", FakeWebServer)
     monkeypatch.setattr(module, "MailboxRunner", FakeRunner)
@@ -227,11 +230,13 @@ def test_main_constructs_lifecycle_in_order_and_stops_publisher(monkeypatch) -> 
         "reclassify",
         "maintenance",
         "web_start",
-        "metrics",
+        "metrics 168",
         "runner",
         "web_stop",
         "mqtt_stop",
     ]
+    assert publisher.snapshot_provider() is rebuilt_snapshot
+    assert calls[-1] == "metrics 168"
 
 
 def test_main_lifecycle_cleans_up_web_and_publisher_when_web_start_fails(monkeypatch) -> None:
@@ -244,7 +249,7 @@ def test_main_lifecycle_cleans_up_web_and_publisher_when_web_start_fails(monkeyp
     FakeWebServer.instances.clear()
     FakeWebServer.calls = calls
     FakeWebServer.raise_on_start = True
-    settings = _settings()
+    settings = replace(_settings(), stale_after_hours=168)
     mqtt = MqttSettings("mqtt", 1883, "user", "password")
 
     monkeypatch.setattr(module, "load_settings", lambda path: calls.append("settings") or settings)
@@ -294,7 +299,7 @@ def test_main_lifecycle_continues_mqtt_cleanup_when_web_stop_fails(monkeypatch, 
     FakeWebServer.calls = calls
     FakeWebServer.raise_on_start = False
     FakeWebServer.raise_on_stop = True
-    settings = _settings()
+    settings = replace(_settings(), stale_after_hours=168)
     mqtt = MqttSettings("mqtt", 1883, "user", "password")
     rebuilt_snapshot = object()
 
@@ -312,7 +317,7 @@ def test_main_lifecycle_continues_mqtt_cleanup_when_web_stop_fails(monkeypatch, 
         "run_daily_maintenance",
         lambda db, retention_days: calls.append("maintenance") or True,
     )
-    monkeypatch.setattr(module, "build_metrics", lambda db: calls.append("metrics") or rebuilt_snapshot)
+    monkeypatch.setattr(module, "build_metrics", lambda db, *, stale_after_hours: calls.append(f"metrics {stale_after_hours}") or rebuilt_snapshot)
     monkeypatch.setattr(module, "MqttPublisher", FakePublisher)
     monkeypatch.setattr(module, "WebServer", FakeWebServer)
     monkeypatch.setattr(module, "MailboxRunner", FakeRunner)

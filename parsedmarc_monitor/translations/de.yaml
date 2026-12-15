@@ -29,6 +29,12 @@ configuration:
   retention_days:
     name: SQLite-Aufbewahrung
     description: Anzahl der Tage, für die geparste DMARC-Daten in der lokalen SQLite-Datenbank der App erhalten bleiben.
+  stale_after_hours:
+    name: Warnung bei alten Berichten (Stunden)
+    description: >-
+      0 deaktiviert die Warnung. Bei einem Wert über 0 warnt der Sensor, wenn der
+      jüngste Berichtszeitraum vor mehr als dieser Anzahl Stunden endete oder noch
+      kein Bericht vorliegt. 168 entspricht einer Woche.
   known_sources:
     name: Bekannte legitime Absender-Infrastruktur
     description: Legitime Mailserver anhand CIDR und/oder Reverse-DNS-Suffix. Damit werden eigene Konfigurationsfehler von gewöhnlichen Spoofing-Versuchen unterschieden.

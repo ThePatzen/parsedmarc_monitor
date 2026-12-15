@@ -29,6 +29,12 @@ configuration:
   retention_days:
     name: SQLite retention
     description: Number of days of parsed DMARC report data kept in the App-local SQLite database.
+  stale_after_hours:
+    name: Report age warning (hours)
+    description: >-
+      Set to 0 to disable the warning. A positive value warns if the newest report
+      period ended more than this many hours ago or no report is available.
+      Use 168 for one week.
   known_sources:
     name: Known sender infrastructure
     description: Legitimate sending infrastructure matched by CIDR and/or reverse-DNS suffix. Used to distinguish configuration failures from spoofing.

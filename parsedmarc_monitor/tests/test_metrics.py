@@ -94,6 +94,19 @@ def test_build_metrics_empty_database(tmp_path: Path) -> None:
     assert snapshot.problem is False
 
 
+def test_old_report_age_remains_visible_without_an_alert_by_default(tmp_path: Path) -> None:
+    db = Database(tmp_path / "dmarc.sqlite3")
+    db.initialize()
+    db.persist_batch({"aggregate_reports": [fixture()]}, rules())
+    now = datetime(2026, 9, 4, tzinfo=UTC)
+
+    snapshot = build_metrics(db, now)
+    assert snapshot.report_age_hours == 120.0
+    assert snapshot.data_stale is False
+    assert build_metrics(db, now, stale_after_hours=168).data_stale is False
+    assert build_metrics(db, now, stale_after_hours=72).data_stale is True
+
+
 def test_build_metrics_treats_exactly_48_hours_as_fresh_and_one_second_later_as_stale(
     tmp_path: Path,
 ) -> None:
@@ -103,19 +116,19 @@ def test_build_metrics_treats_exactly_48_hours_as_fresh_and_one_second_later_as_
         {"aggregate_reports": [fixture()]}, rules(), datetime(2026, 8, 30, tzinfo=UTC)
     )
 
-    snapshot = build_metrics(db, datetime(2026, 8, 31, 23, 59, 59, tzinfo=UTC))
+    snapshot = build_metrics(db, datetime(2026, 8, 31, 23, 59, 59, tzinfo=UTC), stale_after_hours=48)
 
     assert snapshot.last_successful_ingestion == "2026-08-30T00:00:00Z"
     assert snapshot.report_age_hours == 48.0
     assert snapshot.data_stale is False
 
-    stale_snapshot = build_metrics(db, datetime(2026, 9, 1, tzinfo=UTC))
+    stale_snapshot = build_metrics(db, datetime(2026, 9, 1, tzinfo=UTC), stale_after_hours=48)
 
     assert stale_snapshot.report_age_hours == 48.0
     assert stale_snapshot.data_stale is True
 
 
-def test_build_metrics_marks_an_empty_database_as_stale_with_nullable_freshness(tmp_path: Path) -> None:
+def test_empty_database_warns_only_when_enabled(tmp_path: Path) -> None:
     db = Database(tmp_path / "dmarc.sqlite3")
     db.initialize()
 
@@ -123,10 +136,11 @@ def test_build_metrics_marks_an_empty_database_as_stale_with_nullable_freshness(
 
     assert snapshot.last_successful_ingestion is None
     assert snapshot.report_age_hours is None
-    assert snapshot.data_stale is True
+    assert snapshot.data_stale is False
+    assert build_metrics(db, stale_after_hours=48).data_stale is True
 
 
-def test_build_metrics_marks_successful_ingestion_without_a_report_as_stale(
+def test_empty_ingestion_warns_only_when_enabled(
     tmp_path: Path,
 ) -> None:
     db = Database(tmp_path / "dmarc.sqlite3")
@@ -141,10 +155,11 @@ def test_build_metrics_marks_successful_ingestion_without_a_report_as_stale(
 
     assert snapshot.last_successful_ingestion == "2026-08-31T06:00:00Z"
     assert snapshot.report_age_hours is None
-    assert snapshot.data_stale is True
+    assert snapshot.data_stale is False
+    assert build_metrics(db, stale_after_hours=48).data_stale is True
 
 
-def test_build_metrics_marks_missing_successful_ingestion_as_stale_and_rounds_report_age(
+def test_report_age_is_independent_of_ingestion_timestamp(
     tmp_path: Path,
 ) -> None:
     db = Database(tmp_path / "dmarc.sqlite3")
@@ -155,11 +170,11 @@ def test_build_metrics_marks_missing_successful_ingestion_as_stale_and_rounds_re
     with sqlite3.connect(db.path) as connection:
         connection.execute("DELETE FROM meta WHERE key = ?", ("last_successful_ingestion_ts",))
 
-    snapshot = build_metrics(db, datetime(2026, 8, 30, 1, 14, 5, tzinfo=UTC))
+    snapshot = build_metrics(db, datetime(2026, 8, 30, 1, 14, 5, tzinfo=UTC), stale_after_hours=48)
 
     assert snapshot.last_successful_ingestion is None
     assert snapshot.report_age_hours == 1.24
-    assert snapshot.data_stale is True
+    assert snapshot.data_stale is False
 
 
 def test_daily_maintenance_deletes_expired_reports_only_once_per_day(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

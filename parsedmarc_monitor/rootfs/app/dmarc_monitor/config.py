@@ -88,6 +88,7 @@ def load_settings(path: Path) -> Settings:
     if log_level not in VALID_LOG_LEVELS:
         raise ValueError("log_level must be one of debug, info, warning, error")
 
+    data.setdefault("stale_after_hours", 0)
     return Settings(
         imap_host=_required_string(data, "imap_host"),
         imap_port=_required_int(data, "imap_port", minimum=1, maximum=65535),
@@ -99,6 +100,7 @@ def load_settings(path: Path) -> Settings:
         archive_folder=_required_string(data, "archive_folder"),
         check_timeout=_required_int(data, "check_timeout", minimum=10),
         retention_days=_required_int(data, "retention_days", minimum=1),
+        stale_after_hours=_required_int(data, "stale_after_hours", minimum=0, maximum=87600),
         known_sources=_known_sources(data.get("known_sources", [])),
         log_level=log_level,
     )

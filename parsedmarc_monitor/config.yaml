@@ -1,5 +1,5 @@
 name: DMARC Monitor
-version: "0.4.0"
+version: "0.5.0"
 slug: parsedmarc_monitor
 description: Parse DMARC aggregate reports and expose health metrics to Home Assistant.
 arch:
@@ -27,6 +27,7 @@ options:
   archive_folder: Archive
   check_timeout: 60
   retention_days: 90
+  stale_after_hours: 0
   known_sources: []
   log_level: info
 schema:
@@ -40,6 +41,7 @@ schema:
   archive_folder: str
   check_timeout: int(10,3600)
   retention_days: int(1,3650)
+  stale_after_hours: int(0,87600)
   known_sources:
     - name: str
       cidr: str?

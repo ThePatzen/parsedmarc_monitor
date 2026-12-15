@@ -38,8 +38,20 @@ def test_load_settings_uses_expected_values(tmp_path: Path) -> None:
     assert settings.imap_skip_certificate_verification is False
     assert settings.check_timeout == 60
     assert settings.retention_days == 90
+    assert settings.stale_after_hours == 0
     assert settings.known_sources == ()
     assert settings.log_level == "info"
+
+
+@pytest.mark.parametrize("hours", [0, 48, 168])
+def test_loads_stale_threshold(tmp_path: Path, hours: int) -> None:
+    assert load_settings(write_options(tmp_path, stale_after_hours=hours)).stale_after_hours == hours
+
+
+@pytest.mark.parametrize("invalid", [-1, 87601, True, 1.5, "48"])
+def test_rejects_invalid_stale_threshold(tmp_path: Path, invalid: object) -> None:
+    with pytest.raises(ValueError, match="stale_after_hours"):
+        load_settings(write_options(tmp_path, stale_after_hours=invalid))
 
 
 def test_load_settings_normalizes_known_source(tmp_path: Path) -> None:

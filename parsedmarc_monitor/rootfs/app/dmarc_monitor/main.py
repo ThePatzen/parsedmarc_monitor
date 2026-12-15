@@ -47,15 +47,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         database.reclassify_sources(settings.known_sources)
         run_daily_maintenance(database, settings.retention_days)
 
+        def current_metrics():
+            return build_metrics(database, stale_after_hours=settings.stale_after_hours)
+
         publisher = MqttPublisher(
             mqtt_settings,
             __version__,
-            snapshot_provider=lambda: build_metrics(database),
+            snapshot_provider=current_metrics,
         )
         web_server = WebServer(database)
         web_server.start()
         publisher.start()
-        publisher.publish_snapshot(build_metrics(database))
+        publisher.publish_snapshot(current_metrics())
 
         stop_event = threading.Event()
 

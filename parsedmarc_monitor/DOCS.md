@@ -52,6 +52,7 @@ Use IMAPS (`imap_ssl: true`, normally port `993`) with normal certificate valida
 | `archive_folder` | `Archive` | Destination folder for source mails after successful database persistence. |
 | `check_timeout` | `60` | IMAP operation/watch timeout in seconds. Allowed range: 10–3600. |
 | `retention_days` | `90` | Number of days kept in the App-local SQLite database. Allowed range: 1–3650. |
+| `stale_after_hours` | `0` | Report age warning threshold in whole hours (0–87600). Zero disables warnings. |
 | `known_sources` | `[]` | Rules identifying legitimate sending infrastructure by CIDR and/or reverse-DNS suffix. |
 | `log_level` | `info` | One of `debug`, `info`, `warning`, `error`. |
 
@@ -109,7 +110,7 @@ The App uses the latest report date present in SQLite for the `latest_period` se
 
 ## Home Assistant entities
 
-MQTT Discovery creates one **DMARC Monitor** device with these sixteen entities:
+MQTT Discovery creates one **DMARC Monitor** device with these seventeen entities:
 
 | Entity | Meaning |
 | --- | --- |
@@ -127,10 +128,31 @@ MQTT Discovery creates one **DMARC Monitor** device with these sixteen entities:
 | `sensor.dmarc_last_reporting_org` | Organization that issued the most recent stored report. |
 | `sensor.dmarc_last_successful_ingestion` | Timestamp when the App last successfully persisted a report batch. |
 | `sensor.dmarc_report_age_hours` | Age in hours of the newest report's reporting-interval end; its Home Assistant state is `unknown` when no report end is available. |
-| `binary_sensor.dmarc_data_stale` | On when there is no successful ingestion, no report end time, or the newest report ended more than 48 hours ago. |
+| `binary_sensor.dmarc_data_stale` | Optional report age warning. Off by default. |
+| `binary_sensor.dmarc_technical_problem` | On while the App reports an IMAP or storage failure. |
 | `binary_sensor.dmarc_problem` | On for actionable latest-period `known_fail`/`unknown_pass` conditions. |
 
-`binary_sensor.dmarc_data_stale` turns on when no successful ingestion has been recorded, no report end is available, or the newest reporting interval ended **more than** 48 hours ago. At exactly 48 hours it remains off. `sensor.dmarc_last_successful_ingestion` is a UTC timestamp, and `sensor.dmarc_report_age_hours` is a Home Assistant duration sensor in hours.
+### Report age and technical problems
+
+A quiet mailbox is normal for a low-volume domain. The report age measures hours
+since the end of the newest reporting interval. A successful mailbox check can
+update `sensor.dmarc_last_successful_ingestion` even when it finds no new reports.
+Such a check leaves the report end time unchanged.
+
+The existing `binary_sensor.dmarc_data_stale` stays available and off when
+`stale_after_hours` is zero or absent, including after an upgrade. To enable the
+warning, set the option in the App configuration and restart the App. For example,
+use `48` for the previous two-day threshold or `168` for a week. The warning turns
+on if no report is available or the newest reporting interval ended **more than**
+the configured number of hours ago. The comparison uses the unrounded age.
+
+`binary_sensor.dmarc_technical_problem` works independently of this setting.
+It turns on when the mailbox runner reports a failed IMAP connection or read,
+or when saving a batch or reading the database fails. It clears once both error
+conditions have cleared. The sensor updates on the MQTT diagnostics topic even
+if no new report has been stored. Check its `imap_ok`, `storage_ok` and
+`last_storage_error` attributes to identify the cause. IMAP retries handled
+internally by the mail library may be visible only in the App logs.
 
 The problem binary sensor exposes bounded diagnostic attributes including up to five problem sources plus `imap_ok`, `storage_ok`, and the last bounded storage error.
 
@@ -226,11 +248,11 @@ Until this App is published in a public custom repository, install it as a Local
 3. Open **DMARC Monitor** and build/install it.
 4. Configure the IMAP options and, optionally, `known_sources`.
 5. Start the App. `boot: auto` makes it start automatically on subsequent host boots. Existing stored reports are reclassified against the configured rules at this point.
-6. Check the App logs and then **Settings → Devices & services → MQTT** for the **DMARC Monitor** device and its sixteen entities, including the freshness and data-stale indicators.
+6. Check the App logs and then **Settings → Devices & services → MQTT** for the **DMARC Monitor** device and its seventeen entities, including the freshness and data-stale indicators.
 
 ### Later: custom repository
 
-Once this project is published at a real Git repository URL, that URL can be added as a custom App repository and normal repository-based installs/updates can be used. This v0.4.0 package intentionally does not claim a repository URL that does not yet exist.
+Once this project is published at a real Git repository URL, that URL can be added as a custom App repository and normal repository-based installs/updates can be used. This v0.5.0 package intentionally does not claim a repository URL that does not yet exist.
 
 ## Troubleshooting
 

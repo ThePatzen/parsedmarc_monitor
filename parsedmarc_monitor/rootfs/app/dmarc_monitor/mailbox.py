@@ -95,40 +95,38 @@ class MailboxRunner:
         if not settings.imap_ssl:
             LOGGER.warning("IMAP SSL/TLS is disabled; IMAPS is strongly recommended")
 
+    def _storage_failure(self, exc: Exception) -> None:
+        detail = _sanitized_exception(exc)
+        LOGGER.error("DMARC storage failure (%s): %s", type(exc).__name__, detail)
+        try:
+            self.publisher.set_storage_health(False, detail)
+        except Exception:
+            LOGGER.exception("Unable to publish storage failure health")
+
     def save_batch(self, batch: Mapping[str, Any]) -> bool:
         """Accept a parsedmarc batch only after SQLite durably accepted it."""
         try:
             self.database.persist_batch(batch, self.settings.known_sources)
-        except (sqlite3.Error, OSError) as exc:
-            detail = _sanitized_exception(exc)
-            LOGGER.error("Unable to persist DMARC batch (%s): %s", type(exc).__name__, detail)
-            try:
-                self.publisher.set_storage_health(False, detail)
-            except Exception:
-                LOGGER.exception("Unable to publish storage failure health")
-            return False
         except Exception as exc:
-            detail = _sanitized_exception(exc)
-            LOGGER.error("Unexpected DMARC persistence failure (%s): %s", type(exc).__name__, detail)
-            try:
-                self.publisher.set_storage_health(False, detail)
-            except Exception:
-                LOGGER.exception("Unable to publish storage failure health")
+            self._storage_failure(exc)
             return False
 
-        # From here onward the report is already in SQLite. Auxiliary failures
-        # must not make parsedmarc keep/retry an otherwise durable message.
+        # A committed batch can be archived even if the status update fails.
         try:
             run_daily_maintenance(self.database, self.settings.retention_days)
-            snapshot = build_metrics(self.database)
+            snapshot = build_metrics(self.database, stale_after_hours=self.settings.stale_after_hours)
+        except (sqlite3.Error, OSError) as exc:
+            self._storage_failure(exc)
+            return True
+        except Exception:
+            LOGGER.exception("Unable to update DMARC metrics")
+            return True
+
+        try:
             self.publisher.set_storage_health(True, None)
             self.publisher.publish_snapshot(snapshot)
-        except Exception as exc:
-            LOGGER.error(
-                "Post-persistence DMARC update failed (%s): %s",
-                type(exc).__name__,
-                _sanitized_exception(exc),
-            )
+        except Exception:
+            LOGGER.exception("Unable to publish DMARC metrics")
         return True
 
     def _mailbox_kwargs(self, parser_config: object) -> dict[str, object]:
@@ -150,12 +148,12 @@ class MailboxRunner:
             self.publisher.ensure_started()
             try:
                 connection = self.connection_factory(self.settings)
-                self.publisher.set_imap_ok(True)
-                delay = INITIAL_BACKOFF_SECONDS
                 parser_config = self.parser_config_factory()
                 mailbox_kwargs = self._mailbox_kwargs(parser_config)
 
                 get_reports(connection, save_callback=self.save_batch, **mailbox_kwargs)
+                self.publisher.set_imap_ok(True)
+                delay = INITIAL_BACKOFF_SECONDS
                 if self.stop_event.is_set():
                     break
 

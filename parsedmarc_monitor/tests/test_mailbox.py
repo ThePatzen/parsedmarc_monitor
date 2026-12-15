@@ -97,6 +97,39 @@ def test_save_batch_rejects_when_sqlite_does_not_accept_batch(settings: Settings
     assert publisher.snapshots == []
 
 
+@pytest.mark.parametrize("hours, expected", [(0, False), (72, True), (168, False)])
+def test_empty_check_updates_report_age_and_uses_configured_threshold(
+    settings: Settings, hours: int, expected: bool
+) -> None:
+    from time import time
+
+    class QuietDatabase(StubDatabase):
+        def latest_report_end_ts(self) -> int:
+            return int(time()) - 120 * 3600
+
+    publisher = RecordingPublisher()
+    runner = MailboxRunner(
+        replace(settings, stale_after_hours=hours), QuietDatabase(), publisher, FakeStopEvent()
+    )
+
+    assert runner.save_batch({"aggregate_reports": []}) is True
+    assert publisher.snapshots[-1].report_age_hours == pytest.approx(120, abs=0.01)
+    assert publisher.snapshots[-1].data_stale is expected
+    assert publisher.storage_health[-1] == (True, None)
+
+
+def test_post_commit_sqlite_error_signals_storage_failure_but_accepts_mail(settings: Settings) -> None:
+    class BrokenDatabase(StubDatabase):
+        def latest_report_date(self) -> None:
+            raise sqlite3.OperationalError("read failed")
+
+    publisher = RecordingPublisher()
+    runner = MailboxRunner(settings, BrokenDatabase(), publisher, FakeStopEvent())
+
+    assert runner.save_batch({"aggregate_reports": []}) is True
+    assert publisher.storage_health == [(False, "read failed")]
+
+
 def test_save_batch_accepts_after_commit_even_when_mqtt_publish_fails(settings: Settings) -> None:
     database = StubDatabase()
     publisher = RecordingPublisher(raise_on_publish=True)
@@ -166,6 +199,27 @@ def test_run_forever_uses_durable_callback_for_initial_and_watch_pass(settings: 
     assert watch["callback"] == runner.save_batch
     assert watch["config_reloading"]() is True
     assert publisher.imap_health[0] is True
+
+
+def test_failed_initial_read_does_not_signal_imap_recovery(settings: Settings) -> None:
+    event = FakeStopEvent()
+    publisher = RecordingPublisher()
+
+    def fail_read(*args, **kwargs):
+        raise ConnectionError("folder unavailable")
+
+    def connect(_):
+        if publisher.imap_health:
+            event.set()
+            raise ConnectionError("stop")
+        return object()
+
+    runner = MailboxRunner(
+        settings, StubDatabase(), publisher, event, connection_factory=connect,
+        get_reports=fail_read, watch_inbox=lambda *args: None, parser_config_factory=object,
+    )
+    runner.run_forever()
+    assert publisher.imap_health == [False]
 
 
 def test_run_forever_retries_connection_with_exponential_backoff(settings: Settings) -> None:

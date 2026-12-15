@@ -26,6 +26,7 @@ class Settings:
     retention_days: int
     known_sources: tuple[KnownSourceRule, ...]
     log_level: str
+    stale_after_hours: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,4 +141,4 @@ class MetricsSnapshot:
     problem_sources: tuple[ProblemSource, ...]
     last_successful_ingestion: str | None = None
     report_age_hours: float | None = None
-    data_stale: bool = True
+    data_stale: bool = False
